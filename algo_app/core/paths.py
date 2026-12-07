@@ -18,3 +18,15 @@ def base_dir() -> Path:
 def resource_path(*parts: str) -> str:
     """拼出资源的绝对路径。用法：resource_path("docs", "images", "arch.png")"""
     return str(base_dir().joinpath(*parts))
+
+
+def writable_dir() -> Path:
+    """可写目录：exe 运行时是 exe 所在文件夹（_MEIPASS 是临时的，不能往里写），
+    开发时是仓库根目录。error.log 就落在这里。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return base_dir()
+
+
+def error_log_path() -> str:
+    return str(writable_dir() / "error.log")
