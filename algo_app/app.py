@@ -9,6 +9,7 @@ from tkinter import messagebox, ttk
 
 from algo_app import config
 from algo_app.core import paths
+from algo_app.views.widgets import apply_style
 
 # 13 页注册表。module/cls 命名全组统一：views/xxx_view.py 里的 XxxView 类。
 PAGES = [
@@ -37,7 +38,7 @@ class AlgoVizApp(tk.Tk):
         self.title(config.APP_NAME)
         self.geometry("1120x700")
         self.minsize(900, 560)
-        ttk.Style(self).theme_use("clam")
+        apply_style(self)
         # 页面回调里抛异常时：写日志 + 弹窗，而不是无控制台秒退（打包后的保命符）
         self.report_callback_exception = self._on_callback_error
 
