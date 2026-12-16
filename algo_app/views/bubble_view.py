@@ -22,6 +22,7 @@ import tkinter as tk
 
 from algo_app.algorithms import bubble
 from algo_app.views.base_view import BaseView, draw_bars, parse_numbers
+from algo_app.views.widgets import apply_style
 
 
 class BubbleView(BaseView):                    # TODO-1 组员改类名
@@ -74,5 +75,6 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("冒泡排序 - 单页调试")
     root.geometry("1000x640")
+    apply_style(root)
     BubbleView(root).pack(fill="both", expand=True)
     root.mainloop()

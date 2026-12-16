@@ -33,6 +33,8 @@ from tkinter import messagebox, ttk
 from algo_app import config
 from algo_app.core.player import StepPlayer
 from algo_app.core.steps import Step
+from algo_app.views.anim import Anim, lerp_color
+from algo_app.views.widgets import RoundedButton, apply_style, _rr_points
 
 # 高亮角色 → 颜色。后端 Step.highlights 里只写角色名，这里统一上色。
 ROLE_COLORS = {
@@ -126,8 +128,8 @@ class BaseView(ttk.Frame):
             box = ttk.Combobox(bar, textvariable=self.preset_var, state="readonly",
                                values=[name for name, _ in self._presets], width=18)
             box.pack(side="left", padx=(0, 4))
-        ttk.Button(bar, text="载入示例", command=self._load_example).pack(side="left", padx=2)
-        ttk.Button(bar, text="开始", command=self._start_clicked).pack(side="left", padx=2)
+        RoundedButton(bar, text="载入示例", command=self._load_example).pack(side="left", padx=3)
+        RoundedButton(bar, text="开始", command=self._start_clicked, kind="primary").pack(side="left", padx=3)
 
     def _build_middle(self) -> None:
         mid = ttk.Frame(self)
@@ -168,12 +170,12 @@ class BaseView(ttk.Frame):
     def _build_playbar(self) -> None:
         bar = ttk.LabelFrame(self, text="⑤ 播放", padding=6)
         bar.pack(fill="x")
-        self.prev_btn = ttk.Button(bar, text="⏮ 上一步", command=self._prev)
-        self.prev_btn.pack(side="left", padx=2)
-        self.play_btn = ttk.Button(bar, text="▶ 播放", command=self._toggle)
-        self.play_btn.pack(side="left", padx=2)
-        self.next_btn = ttk.Button(bar, text="下一步 ⏭", command=self._next)
-        self.next_btn.pack(side="left", padx=2)
+        self.prev_btn = RoundedButton(bar, text="⏮ 上一步", command=self._prev)
+        self.prev_btn.pack(side="left", padx=3)
+        self.play_btn = RoundedButton(bar, text="▶ 播放", command=self._toggle, kind="primary")
+        self.play_btn.pack(side="left", padx=3)
+        self.next_btn = RoundedButton(bar, text="下一步 ⏭", command=self._next)
+        self.next_btn.pack(side="left", padx=3)
         ttk.Label(bar, text="倍速：").pack(side="left", padx=(16, 0))
         self.scale_var = tk.DoubleVar(value=1.0)
         ttk.Scale(bar, from_=0.5, to=4.0, variable=self.scale_var, length=140,
@@ -182,6 +184,8 @@ class BaseView(ttk.Frame):
         self.speed_label.pack(side="left")
         self.progress_label = ttk.Label(bar, text="第 0 / 0 步")
         self.progress_label.pack(side="right")
+        self.progress_bar = ttk.Progressbar(bar, maximum=100, length=150)
+        self.progress_bar.pack(side="right", padx=(0, 8))
 
     # ---- 控件事件 ----
     def _load_example(self) -> None:
@@ -242,6 +246,7 @@ class BaseView(ttk.Frame):
         self.next_btn.configure(state="disabled" if p.at_end else "normal")
         shown = p.index + 1 if p.index >= 0 else 0
         self.progress_label.configure(text=f"第 {shown} / {p.total} 步")
+        self.progress_bar.configure(value=(shown / p.total * 100) if p.total else 0)
 
     def _update_stats(self, metric: dict) -> None:
         for label in self._stats_labels.values():
@@ -283,11 +288,19 @@ def _canvas_size(canvas: tk.Canvas) -> tuple[int, int]:
 
 
 def draw_bars(canvas: tk.Canvas, values: list, highlights: dict | None = None) -> None:
-    """柱状图：排序 7 页共用。每根柱子顶上标数值、脚下标下标。"""
+    """柱状图：排序 7 页共用。每根柱子顶上标数值、脚下标下标。
+    自动动效：与上一次绘制相比，若是同一组数换了位置（排序步骤），
+    柱子沿弧线移动到新位置、颜色渐变过渡；组员调用方式不变。"""
+    highlights = highlights or {}
+    prev = getattr(canvas, "_bars_prev", None)
+    old_anim = getattr(canvas, "_bars_anim", None)
+    if old_anim is not None:
+        old_anim.cancel()
+        canvas._bars_anim = None
     canvas.delete("all")
     if not values:
+        canvas._bars_prev = None
         return
-    highlights = highlights or {}
     w, h = _canvas_size(canvas)
     n = len(values)
     pad, bottom, top = 20, 30, 30
@@ -297,22 +310,77 @@ def draw_bars(canvas: tk.Canvas, values: list, highlights: dict | None = None) -
     hi = max(values)
     span = max(hi - lo, 1)
     usable = h - bottom - top
-    for i, v in enumerate(values):
-        color = ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT)
+    radius = min(6, bar_w / 2)
+
+    def geom(i: int, v) -> tuple:
         x0 = pad + i * slot + (slot - bar_w) / 2
         x1 = x0 + bar_w
         y1 = h - bottom
-        y0 = y1 - (v - lo) / span * usable
-        canvas.create_rectangle(x0, y0, x1, y1, fill=color, outline="")
-        canvas.create_text((x0 + x1) / 2, y0 - 10, text=str(v), fill=config.COLOR_TEXT)
-        canvas.create_text((x0 + x1) / 2, y1 + 12, text=str(i), fill="#888888")
+        y0 = min(y1 - (v - lo) / span * usable, y1 - 2)   # 至少 2px，0 值也看得见
+        return x0, y0, x1, y1
+
+    # 脚下下标静止不动
+    for i in range(n):
+        canvas.create_text(pad + i * slot + slot / 2, h - bottom + 12,
+                           text=str(i), fill="#888888")
+
+    # 只有"同一组数换位置"才做移动动画（排序步骤）；换数据/首帧直接画
+    animate = (prev is not None and len(prev[0]) == n
+               and sorted(prev[0]) == sorted(values))
+    plan = []          # (起点几何, 终点几何, 起色, 终色)
+    if animate:
+        old_vals, old_hl = prev
+        used = set()
+        for i, v in enumerate(values):
+            cands = [j for j in range(n) if j not in used and old_vals[j] == v]
+            src = min(cands, key=lambda j: abs(j - i))   # 同值柱子就近配对
+            used.add(src)
+            c0 = ROLE_COLORS.get(old_hl.get(src), config.COLOR_DEFAULT)
+            c1 = ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT)
+            plan.append((geom(src, v), geom(i, v), c0, c1))
+        if all(abs(g0[0] - g1[0]) < 0.5 and c0 == c1 for g0, g1, c0, c1 in plan):
+            animate = False   # 没动也没变色，白跑动画没意义
+
+    polys, texts = [], []
+    for i, v in enumerate(values):
+        g0, g1, c0, c1 = plan[i] if animate else (geom(i, v), geom(i, v),
+                                                 ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT),
+                                                 ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT))
+        x0, y0, x1, y1 = g0
+        polys.append(canvas.create_polygon(_rr_points(x0, y0, x1, y1, radius),
+                                           smooth=True, fill=c0, outline=""))
+        texts.append(canvas.create_text((x0 + x1) / 2, y0 - 10, text=str(v),
+                                        fill=config.COLOR_TEXT))
+
+    if animate:
+        def frame(t: float) -> None:
+            for i, (g0, g1, c0, c1) in enumerate(plan):
+                x0 = g0[0] + (g1[0] - g0[0]) * t
+                x1 = g0[2] + (g1[2] - g0[2]) * t
+                y0 = g0[1] + (g1[1] - g0[1]) * t
+                y1 = g0[3] + (g1[3] - g0[3]) * t
+                dx = abs(g1[0] - g0[0])
+                lift = math.sin(math.pi * t) * min(46, dx * 0.45) if dx > 0.5 else 0
+                canvas.coords(polys[i], *_rr_points(x0, y0 - lift, x1, y1 - lift, radius))
+                canvas.coords(texts[i], (x0 + x1) / 2, y0 - lift - 10)
+                if c0 != c1:
+                    canvas.itemconfigure(polys[i], fill=lerp_color(c0, c1, t))
+
+        def done() -> None:
+            canvas._bars_anim = None
+
+        canvas._bars_anim = Anim(canvas, 240, frame, done)
+    canvas._bars_prev = (list(values), dict(highlights))
 
 
 def draw_row(canvas: tk.Canvas, values: list, highlights: dict | None = None,
              markers: dict | None = None) -> None:
-    """横排格子：查找 4 页共用。markers 传 {下标: "low/mid/high"} 标在格子下方。"""
+    """横排格子：查找 4 页共用。markers 传 {下标: "low/mid/high"} 标在格子下方。
+    数据不变、只有高亮变化时，颜色自动渐变过渡。"""
+    _cancel_fade(canvas, "_row_anim")
     canvas.delete("all")
     if not values:
+        canvas._row_prev = None
         return
     highlights = highlights or {}
     markers = markers or {}
@@ -322,17 +390,25 @@ def draw_row(canvas: tk.Canvas, values: list, highlights: dict | None = None,
     box_h = 44
     x_start = (w - n * cell) / 2
     y0 = (h - box_h) / 2 - 20
+    prev = getattr(canvas, "_row_prev", None)
+    fade = prev is not None and prev[0] == list(values) and prev[1] != highlights
+    rects, pairs = [], []
     for i, v in enumerate(values):
-        color = ROLE_COLORS.get(highlights.get(i), config.COLOR_BG)
+        c1 = ROLE_COLORS.get(highlights.get(i), config.COLOR_BG)
+        c0 = ROLE_COLORS.get(prev[1].get(i), config.COLOR_BG) if fade else c1
         x0 = x_start + i * cell
-        canvas.create_rectangle(x0, y0, x0 + cell, y0 + box_h,
-                                fill=color, outline="#999999")
+        rects.append(canvas.create_rectangle(x0, y0, x0 + cell, y0 + box_h,
+                                             fill=c0, outline="#999999"))
+        pairs.append((c0, c1))
         canvas.create_text(x0 + cell / 2, y0 + box_h / 2, text=str(v),
                            fill=config.COLOR_TEXT, font=("Microsoft YaHei", 11))
         canvas.create_text(x0 + cell / 2, y0 - 12, text=str(i), fill="#888888")
         if i in markers:
             canvas.create_text(x0 + cell / 2, y0 + box_h + 16, text=markers[i],
                                fill=config.COLOR_SWAP, font=("Microsoft YaHei", 10, "bold"))
+    if fade:
+        _fade_items(canvas, rects, pairs, "_row_anim")
+    canvas._row_prev = (list(values), dict(highlights))
 
 
 def draw_tree(canvas: tk.Canvas, values: list, highlights: dict | None = None) -> None:
@@ -370,21 +446,52 @@ def draw_tree(canvas: tk.Canvas, values: list, highlights: dict | None = None) -
 
 def draw_grid(canvas: tk.Canvas, rows: int, cols: int, values: list | None = None,
               highlights: dict | None = None) -> None:
-    """网格涂色：埃氏筛法页用。values 按行优先填格子，highlights 按 行*cols+列 下标。"""
+    """网格涂色：埃氏筛法页用。values 按行优先填格子，highlights 按 行*cols+列 下标。
+    数据不变、只有高亮变化时，颜色自动渐变过渡。"""
+    _cancel_fade(canvas, "_grid_anim")
     canvas.delete("all")
     highlights = highlights or {}
     w, h = _canvas_size(canvas)
     cell = min((w - 20) / cols, (h - 20) / rows)
     x_start, y_start = (w - cols * cell) / 2, (h - rows * cell) / 2
+    vals = list(values) if values is not None else None
+    prev = getattr(canvas, "_grid_prev", None)
+    fade = (prev is not None and prev[0] == (rows, cols, vals) and prev[1] != highlights)
+    rects, pairs = [], []
     for idx in range(rows * cols):
         row, col = divmod(idx, cols)
         x0, y0 = x_start + col * cell, y_start + row * cell
-        color = ROLE_COLORS.get(highlights.get(idx), config.COLOR_BG)
-        canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
-                                fill=color, outline="#cccccc")
-        if values is not None and idx < len(values):
-            canvas.create_text(x0 + cell / 2, y0 + cell / 2, text=str(values[idx]),
+        c1 = ROLE_COLORS.get(highlights.get(idx), config.COLOR_BG)
+        c0 = ROLE_COLORS.get(prev[1].get(idx), config.COLOR_BG) if fade else c1
+        rects.append(canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
+                                             fill=c0, outline="#cccccc"))
+        pairs.append((c0, c1))
+        if vals is not None and idx < len(vals):
+            canvas.create_text(x0 + cell / 2, y0 + cell / 2, text=str(vals[idx]),
                                fill=config.COLOR_TEXT)
+    if fade:
+        _fade_items(canvas, rects, pairs, "_grid_anim")
+    canvas._grid_prev = ((rows, cols, vals), dict(highlights))
+
+
+def _cancel_fade(canvas: tk.Canvas, attr: str) -> None:
+    anim = getattr(canvas, attr, None)
+    if anim is not None:
+        anim.cancel()
+        setattr(canvas, attr, None)
+
+
+def _fade_items(canvas: tk.Canvas, items: list, pairs: list, attr: str) -> None:
+    """把一批图元的填充色从 c0 渐变到 c1（200ms）。"""
+    changing = [(item, c0, c1) for item, (c0, c1) in zip(items, pairs) if c0 != c1]
+    if not changing:
+        return
+
+    def frame(t: float) -> None:
+        for item, c0, c1 in changing:
+            canvas.itemconfigure(item, fill=lerp_color(c0, c1, t))
+
+    setattr(canvas, attr, Anim(canvas, 200, frame, lambda: setattr(canvas, attr, None)))
 
 
 # ======================= 单独调试入口 =======================
@@ -394,5 +501,6 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("页面模板调试 - BaseView")
     root.geometry("1000x640")
+    apply_style(root)
     BaseView(root).pack(fill="both", expand=True)
     root.mainloop()
