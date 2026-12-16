@@ -1,6 +1,6 @@
 # 主窗口：左侧 13 页菜单 + 右侧页面容器。组长维护，组员禁改。
 # 页面注册表 PAGES 是唯一登记处：组员的页面文件放进 views/ 后，
-# 菜单点击时自动懒加载；文件还没交上来就显示"建设中"占位页。
+# 菜单点击时自动懒加载；文件还没交上来就显示占位页（后端已完成的三页显示"后端已就绪"）。
 
 import importlib
 import tkinter as tk
@@ -30,6 +30,10 @@ PAGES = [
     {"key": "gcd",           "name": "辗转相除求公约数", "group": "数值", "module": "algo_app.views.gcd_view",           "cls": "GcdView",           "backend": "组员C", "view": "组员D"},
     {"key": "sieve",         "name": "埃氏筛法求素数",   "group": "数值", "module": "algo_app.views.sieve_view",         "cls": "SieveView",         "backend": "组员C", "view": "组员D"},
 ]
+
+# 后端步骤生成器已完成、仍在等前端页面文件的页面。
+# 菜单项早就登记在 PAGES 里；这里只决定占位页显示"建设中"还是"后端已就绪"。
+BACKEND_READY = {"bubble", "merge", "quick", "heap"}
 
 
 class AlgoVizApp(tk.Tk):
@@ -95,11 +99,16 @@ class AlgoVizApp(tk.Tk):
             return self._error_page(page, exc)
 
     def _placeholder(self, page: dict) -> ttk.Frame:
+        backend_ready = page["key"] in BACKEND_READY
         frame = ttk.Frame(self.container, padding=40)
-        ttk.Label(frame, text="建设中", font=("Microsoft YaHei", 22, "bold")).pack(pady=(60, 12))
+        ttk.Label(frame, text="后端已就绪" if backend_ready else "建设中",
+                  font=("Microsoft YaHei", 22, "bold")).pack(pady=(60, 12))
         ttk.Label(frame, text=f"「{page['name']}」还没接进来", font=("Microsoft YaHei", 12)).pack()
         ttk.Label(frame, text=f"算：{page['backend']}    画：{page['view']}",
                   font=("Microsoft YaHei", 11)).pack(pady=8)
+        if backend_ready:
+            ttk.Label(frame, text=f"后端步骤生成器已入库；等待{page['view']}补前端页面，文件到位后菜单会自动亮起",
+                      foreground=config.COLOR_SORTED).pack(pady=4)
         ttk.Label(frame, text=f"等待文件：{page['module'].replace('.', '/')}.py（类 {page['cls']}）",
                   foreground="#888888").pack()
         ttk.Label(frame, text="照 views/bubble_view.py 样板完成后，这里会自动亮起",
