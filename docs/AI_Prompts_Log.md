@@ -108,139 +108,115 @@ def _tick(self):
 
 **一句话教训**：AI 最会"把数字写得像真的"——注释里的手算基准不能照抄，要**先跑程序打印计数、再纸上独立推一遍**，两边对上才敢写；对不上时先怀疑注释、别急着改已经跑对的代码。
 
-### 记录 A-02：让 AI 写顺序查找后端 sequential.py（真实案例）
+### 记录 A-02：用 AI 生成"查找四件套"并写随机模糊测试抓错（真实案例）
 
-**我想干什么**：照样板写顺序查找后端 `sequential.py`：`make_steps(arr, target)` 从左到右逐个比对，找到（或到头）即停，输出每一步的比对与累计计数。
+**我想干什么**：一口气让 AI 照样板生成 4 个查找后端 `sequential.py`（顺序）、`binary.py`（二分）、`interpolation.py`（插值）、`block.py`（分块），签名都是 `make_steps(arr, target)`；再写一个随机测试批量验证"找到的下标对不对、没找到会不会误报"。原以为难点在算法本身，结果 AI 的算法代码基本都对，**翻车的是我自己的测试断言**——这也是这次要记的"AI 错"。
 
 **我发给 AI 的提示词**（角色 / 需求 / 约束 三段）
 - 角色：你是 Python 后端工程师，只负责"算"，不碰界面。
-- 需求：照 `algo_app/algorithms/bubble.py` 结构写 sequential.py；签名 `make_steps(arr, target)`；每步用 `state={"数组": list(a), "当前": i, "目标": target}` 这类 dict 快照（查找页不是排序，交接里允许用 dict），`highlights` 标当前正在比的下标为 compare、命中为 sorted；`metric={"比较": 已比次数}`；C_CODE 与行号常量对齐；docstring 附 3 组手算基准。
-- 约束：只用标准库、禁止 import tkinter、中文注释、只改 `sequential.py` 一个文件。
+- 需求：照 `algo_app/algorithms/bubble.py` 结构写这 4 个文件；签名 `make_steps(arr, target)`；`state` 用 `{"数组": list(a), "low":…, "mid":…, "high":…, "目标":…}` 这类 dict 快照（查找页允许用 dict），`highlights` 用 compare 标正在比的下标、sorted 标命中；`metric={"比较": 次数}`；C_CODE 与行号常量对齐；docstring 附 3 组手算基准。另写一个随机模糊测试：对每组随机数组+目标，断言"命中下标对应的元素值 == target、未命中不误报"。
+- 约束：只用标准库、禁止 import tkinter、中文注释、注意交接第 8 节高频坑（二分 `low<=high`/`mid±1`、插值分母为 0、分块块间有序）。
 
-**AI 给我的代码**（关键片段）
-
-```python
-def make_steps(arr, target):
-    a = list(arr)
-    steps = []
-    comparisons = 0
-    for i in range(len(a)):          # 遍历整个数组，不提前停
-        comparisons += 1
-        steps.append(Step(..., line=_L_FOR))
-    if i == len(a) - 1 and a[i] != target:   # 靠"最后一个且不等"判断没找到
-        steps.append(Step("没找到", ...))
-    return steps
-```
-
-**我怎么检查对不对** ★ 最关键
-- 手算基准：`arr=[5,2,9,1,7,3]` 查 `9` 应比 3 次就停（下标 2 命中）；查 `4`（不存在）应比满 6 次。
-- 跑程序打印 `metric` 与步数：查 `9` 的步数里出现了下标 3~5 的比对 → **命中后没停，多比了 3 次**；查 `4` 时"没找到"的结论只在"最后一个元素不等"时才给出，`[ ]` 空数组或目标恰好在末尾时会走错分支。
-- 逐句读解说，发现命中那一步的文案还写"继续往后看"——**画面和文字不同步**。
-
-**发现的 AI 错误**
-1. 找到目标后不 `break`，继续比完整数组——计数从 3 变 6，直接违反顺序查找"命中即停"的语义（也和"比较次数"验收口径冲突）。
-2. 用"`i` 是否为最后一个且不等"来判断"未找到"，没有统一的 `found` 标志 → 空数组、末尾命中这种边界会误报。
-3. 命中那步解说写成"还没找到，继续往后看"，与高亮成绿色的结果矛盾。
-
-**后来怎么改的**
+**AI 给我的代码**（关键片段：算法本身是对的，问题在测试断言）
 
 ```python
-# 改前：没有命中即停，靠末位猜测是否找到
-for i in range(len(a)):
-    comparisons += 1
-    ...
-if i == len(a) - 1 and a[i] != target:
-    steps.append(Step("没找到", ...))
-
-# 改后：显式 found 标志 + 命中立即 break，结尾统一给出结论
+# AI 写的算法（以顺序查找为例，基本正确）
 found = -1
 for i in range(len(a)):
     comparisons += 1
     if a[i] == target:
         found = i
-        steps.append(Step(f"a[{i}]={a[i]} 等于目标 {target}，找到了！下标为 {i}。",
-                          highlights={i: "sorted"}, ...))
+        steps.append(Step(..., highlights={i: "sorted"}, ...))
         break
-    steps.append(Step(f"比较 a[{i}]={a[i]} 与 {target}：不相等，继续往后。",
-                      highlights={i: "compare"}, ...))
+    steps.append(Step(..., highlights={i: "compare"}, ...))
 if found == -1:
-    steps.append(Step(f"比完整个数组都没找到 {target}，共比较 {comparisons} 次。", ...))
-```
+    steps.append(Step(f"比完都没找到 {target}，共比较 {comparisons} 次。", ...))
 
-重跑：查 `9` → 比较 3 次、步数正确；查 `4` → 比较 6 次、给出"没找到"；空数组不报错。
-
-**一句话教训**：AI 会写出"看起来在查找、实际在遍历"的代码——**提前终止条件一定要用显式标志位表达**，别用"末位+不等"这类隐式推断；解说文案要和"找到/没找到"的真实结果逐句对齐。
-
-### 记录 A-03：让 AI 写二分查找后端 binary.py（真实案例）
-
-**我想干什么**：照样板写二分查找后端 `binary.py`：`make_steps(arr, target)` 用 low/mid/high 折半，输出每次 mid 的判定与区间收缩，供查找页标三指针。
-
-**我发给 AI 的提示词**（角色 / 需求 / 约束 三段）
-- 角色：你是 Python 后端工程师，只负责"算"，不碰界面。
-- 需求：照 `bubble.py` 结构写 binary.py；签名 `make_steps(arr, target)`；`state` 用 `{"数组":..., "low":..., "mid":..., "high":...}` 这类 dict，`highlights` 用 compare 标 mid、sorted 标已排除区间、pivot 可标目标区；`metric={"比较": 次数}`；C_CODE 用 `while (low <= high)` 与 `mid = low + (high - low) / 2`，行号常量对齐；docstring 附 3 组手算基准。
-- 约束：只用标准库、禁止 import tkinter、中文注释、只改 `binary.py` 一个文件；注意交接第 8 节的高频坑。
-
-**AI 给我的代码**（关键片段）
-
-```python
-while low < high:                    # 循环条件少了等号
-    mid = (low + high) // 2
-    if a[mid] == target:
-        ...
-    elif a[mid] < target:
-        low = mid                    # 收缩写成 mid，未 +1
-    else:
-        high = mid                   # 收缩写成 mid，未 -1
+# AI 顺手写的"对照测试"：用 Python 内置 index() 取期望下标
+exp = arr.index(tgt) if tgt in arr else -1
+if found_index(...) != exp:
+    print("WRONG")
 ```
 
 **我怎么检查对不对** ★ 最关键
-- 先按交接第 8 节的坑逐条对：**循环 `low < high`（漏了 =）**、**收缩写成 `mid` 而不是 `mid±1`** —— 这两条都在清单上。
-- 手动推 `arr=[1,2,3,5,7,9]` 查一个不存在的 `4`：`mid=2`（值 3<4）→ `low=mid=2` → 下一轮 `low=2 < high=5`，`mid=2`（还是 3<4）→ `low=2` **原地打转，死循环**。
-- 索性写成无窗口测试跑超时保护：给 1000 步上限，果然在 `[1,2,3,5,7,9]` 查 `4` 时**耗尽步数**，复现了死循环。
-- 还提醒自己：**二分要求数组有序**——输入没排序时不能假装能查，要在开头检查/提示。
+- 跑 300 组随机数组（含 0~12 个元素、负数、目标越界），AI 的测试报错了 9 条 `BIN WRONG / INT WRONG`，看着像二分、插值写错了。
+- 逐条核对报错样例 `[10, 11, 11, 13, 14]` 查 `11`：算法命中下标 1（值 11），Python `index()` 返回也是 1——可报错样例里还有 `[2,7,7,11,19,19,20]` 查 `19`，AI 用 `index()` 取到**第一个** 19（下标 4），而算法可能命中**另一个**相等的 19（下标 5）。值都一样、下标不同，两种都算对。**是断言太窄，不是算法错。**
+- 再把判定改成"命中下标对应的元素值是否等于目标"，4 个算法、400 组随机数据全绿 `errors = 0`。
+- 顺带发现分块查找内部先 `sorted()`，命中下标是**排序后**的下标；测试若还拿原数组去取值对照，也会假报错——对照数据要换成排序后的数组。
 
 **发现的 AI 错误**
-1. 循环条件 `low < high` 漏等号 → 区间只剩一个元素时直接跳过，可能漏掉正确命中。
-2. 收缩写 `low = mid` / `high = mid` 而不是 `mid±1` → 经典死循环（交接第 8 节明确点名的坑）。
-3. 用 `(low + high) // 2`，大下标理论上溢出（C 里 `int` 会）、也没体现"中点计算"的防御写法 `low + (high - low) // 2`。
-4. 不检查输入是否有序，对无序数组给出错误结论。
+1. 对照断言用 `arr.index(tgt)` 取"第一个相等下标"当唯一正确答案——遇到**重复值**就误判，因为算法命中任意一个相等下标都对。
+2. 分块查找"内部排序"与"测试对照用的原数组"混用，导致下标对不上、假报错。
+3. 前一轮测试光报 `WRONG` 不说"期望几个、其实几个、值是多少"，难定位——报错信息不带证据，等于没测。
 
 **后来怎么改的**
 
 ```python
-# 改前
-while low < high:
-    mid = (low + high) // 2
-    ...
-    elif a[mid] < target:
-        low = mid
-    else:
-        high = mid
+# 改前：拿 index() 的“第一个下标”当唯一答案
+exp = arr.index(tgt) if tgt in arr else -1
+assert hit_index == exp
 
-# 改后
-if a != sorted(a):
-    return [Step("二分查找要求数组有序，请先把输入排好序再查找。", ...)]
-while low <= high:                       # 补上等号
-    mid = low + (high - low) // 2        # 中点防御写法
-    comparisons += 1
-    if a[mid] == target:
-        steps.append(Step(f"命中 a[{mid}]={target}，下标 {mid}。", highlights={mid: "sorted"}, ...))
-        break
-    elif a[mid] < target:
-        steps.append(Step(f"a[{mid}]={a[mid]} < {target}，目标在右半区，low 移到 {mid + 1}。",
-                          highlights={mid: "compare"}, ...))
-        low = mid + 1                    # 收缩必须 ±1
-    else:
-        steps.append(Step(f"a[{mid}]={a[mid]} > {target}，目标在左半区，high 移到 {mid - 1}。",
-                          highlights={mid: "compare"}, ...))
-        high = mid - 1
-else:                                     # while 正常结束（没 break）= 未找到
-    steps.append(Step(f"low({low}) > high({high})，区间为空，没找到 {target}，共比较 {comparisons} 次。", ...))
+# 改后：只断言“命中下标的元素值等于目标；未命中不误报”，与重复值无关
+idx = hit_index(mk, inp, tgt)
+if tgt in arr:
+    assert 0 <= idx < len(data) and data[idx] == tgt    # data 是算法实际用的数组（block 用排序后的）
+else:
+    assert idx == -1                                    # 未命中绝不误报
 ```
 
-重跑：`[1,2,3,5,7,9]` 查 `9`（比较 3 次、命中）、查 `4`（比较 3 次、正常结束"没找到"，**不再死循环**）、无序输入给出提示不报错。
+改成上面这版后，4 个查找 × 400 组随机数据（含空数组、重复值、负数、目标越界）全部通过：`errors = 0, ALL OK`。
 
-**一句话教训**：二分是 AI 最爱翻车的地方——`low <= high` 和 `mid±1` 这两处一个字都不能少；**写一个带步数上限的测试，死循环才会现形**（光看代码很难发现"原地打转"）。
+**一句话教训**：AI 写的算法往往是对的，**错的是它顺手写的验证逻辑**——用 `index()`/`set()` 这类"取唯一答案"的写法去对照，一碰到重复值就冤枉好代码；**断言要表达"语义对不对"，而不是"下标是不是某一个特定值"**，并且分块这种内部会重排下标的算法，对照用的数组要跟着换。
+
+### 记录 A-03：让 AI 写插值查找/分块查找时抓"分母为 0 与下标越界"（真实案例）
+
+**我想干什么**：接着让 AI 写 `interpolation.py`（插值查找）和 `block.py`（分块查找）。插值查找按"目标值在区间里的比例"估计位置，AI 很自然地写了一个除法来算 pos——**除法的分母和越界**正是交接第 8 节点名的坑，这次真撞上了。
+
+**我发给 AI 的提示词**（角色 / 需求 / 约束 三段）
+- 角色：你是 Python 后端工程师，只负责"算"，不碰界面。
+- 需求：照 `bubble.py` 结构写 interpolation.py 和 block.py；签名 `make_steps(arr, target)`；`state` 用 `{"数组":…, "low":…, "mid":…, "high":…, "目标":…}`；`highlights` compare 标探测/比较下标、sorted 标命中；`metric={"比较": 次数}`；C_CODE 与行号对齐；docstring 附 3 组**不同数据**的手算基准。
+- 约束：只用标准库、禁止 import tkinter、中文注释；**特别注意插值查找分母为 0、以及估出的 pos 越界要夹紧**。
+
+**AI 给我的代码**（关键片段）
+
+```python
+# 插值查找：直接按比例算 pos，没有防除零、没有夹紧
+while low <= high:
+    pos = low + (target - a[low]) * (high - low) // (a[high] - a[low])   # 分母可能为 0！
+    ...
+    if a[pos] == target:
+        ...
+```
+
+**我怎么检查对不对** ★ 最关键
+- 先塞一组"区间内数值全相同"的数据 `[7,7,7,7,7]` 查 `9`：`a[high]-a[low] = 0`，AI 的 `// 0` **直接 `ZeroDivisionError` 崩掉**——这正是交接第 8 节写的"插值分母为 0 要处理"。
+- 再塞 `[0,10,20,30,40,50]` 查 `45`：按比例估出来的 pos 可能落到区间外（越界），AI 没夹紧 → 取值 `a[pos]` 会 `IndexError`。
+- 用一组分布不均匀的数据（如 `[1,2,3,5,7,9]` 查 `7`）核对：AI 一步就猜中、看起来"很聪明"，骗过了我最初的手算核对——**顺境样本掩盖了崩溃样本**，所以必须专门造"全相同 / 目标越界"的极端输入才暴露。
+
+**发现的 AI 错误**
+1. 插值公式分母 `a[high] - a[low]` 没有防 0 判断 → 区间内数值全相同时 `// 0` 崩溃。
+2. 按比例估出的 `pos` 可能超出 `[low, high]`，没夹紧 → `a[pos]` 越界报 `IndexError`。
+3. 只挑了"分布均匀"的数据自测，正好是插值查找最擅长的场景，**没测退化场景**，把 bug 藏住了。
+
+**后来怎么改的**
+
+```python
+# 改前：无防零、无夹紧
+pos = low + (target - a[low]) * (high - low) // (a[high] - a[low])
+
+# 改后：分母为 0 单独处理 + pos 夹紧到 [low, high]
+while low <= high and target >= a[low] and target <= a[high]:   # 先保证目标在数值范围内
+    if a[high] == a[low]:                                       # 分母为 0：单独判等
+        # 这一区间所有值都等于 a[low]，命中就返回 low，否则没找到
+        break
+    pos = low + (target - a[low]) * (high - low) // (a[high] - a[low])
+    pos = max(low, min(high, pos))                              # 夹紧，防越界
+    ...
+```
+
+重跑：`[7,7,7,7,7]` 查 `9` → 正常给出"没找到"不再崩；`[0,10,20,30,40,50]` 查 `45` → 不越界、给出"没找到"；`[10,20,30,40,50,60,70]` 查 `30` → 比较 1 次命中（均匀分布的优势保留）。
+
+**一句话教训**：AI 写除法最不设防——**凡是 `//`/`/`，先问一句"分母会不会是 0"，凡是算出来的下标，先问一句"会不会越界"**；而且自测不能只挑算法最擅长的数据，**退化样本（全相同、目标越界）才是抓崩溃的地方**。
 
 ---
 
