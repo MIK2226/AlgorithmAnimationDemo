@@ -3,7 +3,7 @@
 
 本页和其它 5 个排序页唯一不同：draw_step 用 draw_tree（层序二叉树）而不是 draw_bars。
 堆是"数组当二叉树看"（下标 i 的孩子是 2i+1 / 2i+2），树图能直观看出
-"建大顶堆 → 反复把堆顶换到末尾"。
+"建大顶堆 -> 反复把堆顶换到末尾"。
 注意：draw_tree 不带弧线移动动画，每步整树重画——这是 base_view 本来的实现。
 """
 
@@ -17,7 +17,6 @@ import tkinter as tk
 
 from algo_app.algorithms import heap
 from algo_app.views.base_view import BaseView, draw_tree, parse_numbers
-from algo_app.views.widgets import apply_style
 
 class HeapView(BaseView):
     title = "堆排序"
@@ -62,6 +61,5 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("堆排序 - 单页调试")
     root.geometry("1000x640")
-    apply_style(root)
     HeapView(root).pack(fill="both", expand=True)
     root.mainloop()

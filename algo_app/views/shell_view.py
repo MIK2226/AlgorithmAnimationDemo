@@ -16,7 +16,6 @@ import tkinter as tk
 
 from algo_app.algorithms import shell
 from algo_app.views.base_view import BaseView, draw_bars, parse_numbers
-from algo_app.views.widgets import apply_style
 
 class ShellView(BaseView):
     title = "希尔排序"
@@ -60,6 +59,5 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("希尔排序 - 单页调试")
     root.geometry("1000x640")
-    apply_style(root)
     ShellView(root).pack(fill="both", expand=True)
     root.mainloop()
