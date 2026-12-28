@@ -7,20 +7,16 @@
 看点与约定（前端同学照着画）：
 - 拆分：每个长度大于 1 的区间都会记录一步拆分，说明中点 mid 和左右两段。
 - 合并：先比较左右两段当前元素，小的先进临时数组；一侧用完后另一侧直接复制，
-  再逐个元素回写到原数组（Step 的 state 拿到的就是回写后的数组）。
+  最后把合并好的临时数组整段写回原数组（整段写回只占一步，画面会整体弧线移动）。
 - 高亮角色：
     compare(黄)：正在比较的左段元素和右段元素；
-    swap(红)：正在回写到原数组的那个位置（沿弧线移动的效果由 draw_bars 完成）；
-    sorted(绿)：当前已经有序的段（刚拆开的区间不算；合并过程中被写回的前缀会逐步变绿）；
+    swap(红)：整段写回时被写回的区间（柱子沿弧线移动到合并后的位置）；
+    sorted(绿)：已经合并完成的有序段；
     pivot(紫)：归并排序不用。
 - 计数：
     "比较" = 左右两段当前元素的比较次数；
-    "回写" = 从临时数组写回原数组的赋值次数（复制进临时数组不重复计数）。
-  这样计数恰好对应画面上每一次黄色比较和每一次红色回写。
-- 注意：回写是逐个位置覆盖（对应 C 代码的 a[k] = tmp[k]）。某一段还没全部写完时，
-  数组快照里可能暂时出现重复值、个别旧值暂时"消失"——被覆盖的旧值已经保存在
-  临时数组里，整段写完后会恢复为输入数据的一个排列。这是真实的数组状态，
-  不是越界或抄错；每一条回写解说都会写明"覆盖原来的哪个值"。
+    "回写" = 从临时数组写回原数组的赋值次数（每个元素算一次，整段一起回写）。
+  这样计数恰好对应画面上每一次黄色比较和每一次整段红色回写。
 
 验收基准（纸笔可从拆分树逐层推出）：
     5 2 9 1 7 3  → 比较 11、回写 16
@@ -148,21 +144,19 @@ def make_steps(arr: list[int]) -> list[Step]:
                 line=_L_RIGHT_COPY))
             merged.extend(rest)
 
-        # 回写到原数组：每写一个位置记录一步，让"回写过程"看得见。
-        # 回写期间该段暂时不再标绿，已写好的前缀再逐步加回绿色。
-        ready.difference_update(range(lo, hi + 1))
+        # 回写：把合并好的临时数组一次性写回原数组整段。
+        # 前一步 state 是两段原始数据（一个排列），这一步是合并结果（也是排列），
+        # 前端 draw_bars 就能用弧线把整段柱子整体移动到正确位置。
+        writebacks += len(merged)
         for offset, value in enumerate(merged):
-            k = lo + offset
-            old_value = a[k]
-            a[k] = value
-            writebacks += 1
-            steps.append(Step(
-                f"回写：把临时数组里的 {value} 写到位置 {k}，覆盖原来的 {old_value}。",
-                state=snap(), highlights=hl({k: "swap"}),
-                metric=metric(), line=_L_WRITEBACK))
-            ready.add(k)
+            a[lo + offset] = value
+        steps.append(Step(
+            f"回写：把临时数组 {'、'.join(str(x) for x in merged)} "
+            f"整段写回区间 [{lo}, {hi}]，共 {len(merged)} 个元素。",
+            state=snap(),
+            highlights=hl({k: "swap" for k in range(lo, hi + 1)}),
+            metric=metric(), line=_L_WRITEBACK))
 
-        ready.update(range(lo, hi + 1))
         steps.append(Step(
             f"区间 [{lo}, {hi}] 合并完成，这一段已经有序（绿色）。",
             state=snap(), highlights=hl(), metric=metric(),

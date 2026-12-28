@@ -412,9 +412,15 @@ def draw_row(canvas: tk.Canvas, values: list, highlights: dict | None = None,
 
 
 def draw_tree(canvas: tk.Canvas, values: list, highlights: dict | None = None) -> None:
-    """二叉树（按数组层序）：堆排序页用。下标 i 的孩子是 2i+1 / 2i+2。"""
+    """二叉树（按数组层序）：堆排序页用。下标 i 的孩子是 2i+1 / 2i+2。
+    自动动效：节点颜色渐变；节点交换时两个数字沿节点位置互换。"""
+    old_anim = getattr(canvas, "_tree_anim", None)
+    if old_anim is not None:
+        old_anim.cancel()
+        canvas._tree_anim = None
     canvas.delete("all")
     if not values:
+        canvas._tree_prev = None
         return
     highlights = highlights or {}
     w, _h = _canvas_size(canvas)
@@ -429,19 +435,73 @@ def draw_tree(canvas: tk.Canvas, values: list, highlights: dict | None = None) -
         y = 36 + depth * level_h
         return x, y
 
+    prev = getattr(canvas, "_tree_prev", None)
+    prev_ok = prev is not None and len(prev[0]) == n
+    old_vals = list(prev[0]) if prev_ok else []
+    old_hl = prev[1] if prev_ok else {}
+    changed = [i for i in range(n) if prev_ok and old_vals[i] != values[i]]
+    swap_pair = None
+    if prev_ok and len(changed) == 2:
+        a, b = changed
+        if old_vals[a] == values[b] and old_vals[b] == values[a]:
+            swap_pair = (a, b)
+    animate = prev_ok and (bool(changed) or old_hl != highlights)
+    if swap_pair is not None:
+        animate = True
+
+    # 先画线，再把圆和数字盖在上面
     for i in range(n):
         x, y = pos(i)
         for child in (2 * i + 1, 2 * i + 2):
             if child < n:
                 cx, cy = pos(child)
                 canvas.create_line(x, y, cx, cy, fill="#bbbbbb")
+
+    circles = []
     for i, v in enumerate(values):
         x, y = pos(i)
-        color = ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT)
-        canvas.create_oval(x - r, y - r, x + r, y + r, fill=color, outline="")
-        canvas.create_text(x, y, text=str(v), fill="white",
-                           font=("Microsoft YaHei", 10, "bold"))
+        c1 = ROLE_COLORS.get(highlights.get(i), config.COLOR_DEFAULT)
+        c0 = ROLE_COLORS.get(old_hl.get(i), config.COLOR_DEFAULT) if animate else c1
+        circle = canvas.create_oval(x - r, y - r, x + r, y + r, fill=c0, outline="")
+        circles.append((circle, c0, c1))
         canvas.create_text(x + r + 8, y - r, text=str(i), fill="#888888")
+        if swap_pair is None or i not in swap_pair:
+            canvas.create_text(x, y, text=str(v), fill="white",
+                               font=("Microsoft YaHei", 10, "bold"))
+
+    # 交换的两个节点先不写最终数字，改用临时数字从对方节点滑过来
+    temp_labels = []
+    if swap_pair is not None:
+        a, b = swap_pair
+        for dest, src in ((a, b), (b, a)):
+            sx, sy = pos(src)
+            tx, ty = pos(dest)
+            item = canvas.create_text(sx, sy, text=str(values[dest]), fill="white",
+                                      font=("Microsoft YaHei", 10, "bold"))
+            temp_labels.append((item, sx, sy, tx, ty))
+
+    if animate:
+        duration = 280 if swap_pair is not None else 200
+
+        def frame(t: float) -> None:
+            for circle, c0, c1 in circles:
+                if c0 != c1:
+                    canvas.itemconfigure(circle, fill=lerp_color(c0, c1, t))
+            for item, sx, sy, tx, ty in temp_labels:
+                canvas.coords(item, sx + (tx - sx) * t, sy + (ty - sy) * t)
+
+        def done() -> None:
+            canvas._tree_anim = None
+            for item, *_rest in temp_labels:
+                canvas.delete(item)
+            if swap_pair is not None:
+                for i in swap_pair:
+                    x, y = pos(i)
+                    canvas.create_text(x, y, text=str(values[i]), fill="white",
+                                       font=("Microsoft YaHei", 10, "bold"))
+
+        canvas._tree_anim = Anim(canvas, duration, frame, done)
+    canvas._tree_prev = (list(values), dict(highlights))
 
 
 def draw_grid(canvas: tk.Canvas, rows: int, cols: int, values: list | None = None,
