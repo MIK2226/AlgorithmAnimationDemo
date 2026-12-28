@@ -32,14 +32,18 @@ def _csize(canvas: tk.Canvas) -> tuple[int, int]:
     return (w if w > 1 else 600), (h if h > 1 else 400)
 
 
-def _grid_cols(n: int) -> int:
-    """2 ~ n 一共 n-1 个数，按多少列铺网格。n 越大列越多，格子保持可读。"""
-    count = n - 1
-    if n >= 20:
-        return 10
-    if n >= 6:
-        return 5
-    return max(1, count)
+def _grid_layout(canvas: tk.Canvas, count: int) -> tuple[int, int]:
+    """挑网格的行数/列数：(行, 列)。
+    要求：① 顶部留出 30px 给标题文字（网格不能顶到画布顶）；② 格子边长
+    在 22~90px 之间（太小看不清、太大又浪费）。列数从少往多试，第一个
+    满足的就是格子最大的方案。"""
+    w, h = _csize(canvas)
+    for cols in range(4, 31):
+        rows = math.ceil(count / cols)
+        cell = min((w - 20) / cols, (h - 20) / rows)
+        if rows * cell <= h - 60 and 22 <= cell <= 90:
+            return rows, cols
+    return math.ceil(count / 10), 10   # 兜底：画布异常小的时候用 10 列
 
 
 class SieveView(BaseView):
@@ -97,8 +101,7 @@ class SieveView(BaseView):
             return
         vals = list(range(2, n + 1))
         hl = {k - 2: role for k, role in step.highlights.items() if 2 <= k <= n}
-        cols = _grid_cols(n)
-        rows = math.ceil(len(vals) / cols)
+        rows, cols = _grid_layout(self.canvas, len(vals))
         draw_grid(self.canvas, rows, cols, vals, hl)
         w, _h = _csize(self.canvas)
         self.canvas.create_text(w / 2, 22, fill=config.COLOR_TEXT,
@@ -108,8 +111,7 @@ class SieveView(BaseView):
     def draw_initial(self) -> None:
         if self._n >= 2:
             vals = list(range(2, self._n + 1))
-            cols = _grid_cols(self._n)
-            rows = math.ceil(len(vals) / cols)
+            rows, cols = _grid_layout(self.canvas, len(vals))
             draw_grid(self.canvas, rows, cols, vals)
             w, _h = _csize(self.canvas)
             self.canvas.create_text(w / 2, 22, fill=config.COLOR_TEXT,
