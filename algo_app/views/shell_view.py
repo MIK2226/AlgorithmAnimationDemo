@@ -22,6 +22,8 @@ class ShellView(BaseView):
 
     def __init__(self, parent):
         self._values: list[int] = []
+        self._key_value = None      # 本组这一轮被拿出来的 key（待插入值）
+        self._key_hole = None       # key 当前所在的“洞位”下标
         super().__init__(parent)
 
     def default_input(self) -> str:
@@ -42,12 +44,41 @@ class ShellView(BaseView):
         if values is None:
             return
         self._values = values
+        self._key_value = None
+        self._key_hole = None
         steps = shell.make_steps(values)
         self.player.set_steps(steps)
         self.draw_initial()
 
     def draw_step(self, step) -> None:
-        draw_bars(self.canvas, step.state, step.highlights)
+        state = list(step.state)
+        hl = dict(step.highlights)
+
+        # 跟踪本组 key：key 步记下它，右移步把洞位移到来源下标，插入步清除。
+        if step.line == shell._L_KEY:
+            pivots = [k for k, v in hl.items() if v == "pivot"]
+            if pivots:
+                self._key_hole = pivots[0]
+                self._key_value = state[self._key_hole]
+        elif step.line == shell._L_SHIFT:
+            swaps = sorted(k for k, v in hl.items() if v == "swap")
+            if len(swaps) >= 2 and self._key_value is not None:
+                self._key_hole = swaps[0]   # 跨 gap 右移后留下的洞位 = 较小的来源下标
+        elif step.line == shell._L_INSERT:
+            self._key_hole = None
+            self._key_value = None
+
+        # 后端 state 在右移时 key 不在数组里（数组会临时出现重复值），
+        # 这里把 key 放回洞位，恢复成“真正的一个排列”，弧线动效才正确。
+        display = list(state)
+        if (self._key_hole is not None and self._key_value is not None
+                and 0 <= self._key_hole < len(display)):
+            display[self._key_hole] = self._key_value
+            for k, v in list(hl.items()):
+                if v == "pivot" and k != self._key_hole:
+                    hl.pop(k, None)
+            hl[self._key_hole] = "pivot"
+        draw_bars(self.canvas, display, hl)
 
     def draw_initial(self) -> None:
         if self._values:
